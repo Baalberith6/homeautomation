@@ -10,10 +10,10 @@
     "url": "/d/q50mEhf7k/prdikov",
     "expires": "0001-01-01T00:00:00Z",
     "created": "2025-09-21T21:04:48+02:00",
-    "updated": "2026-11-19T00:02:33+01:00",
+    "updated": "2026-12-02T21:26:22+01:00",
     "updatedBy": "Anonymous",
     "createdBy": "admin",
-    "version": 836,
+    "version": 854,
     "hasAcl": false,
     "isFolder": false,
     "apiVersion": "v0alpha1",
@@ -89,10 +89,10 @@
           "overrides": []
         },
         "gridPos": {
-          "x": 0,
-          "y": 0,
+          "h": 8,
           "w": 14,
-          "h": 8
+          "x": 0,
+          "y": 0
         },
         "id": 70,
         "options": {
@@ -146,10 +146,10 @@
           "overrides": []
         },
         "gridPos": {
-          "x": 14,
-          "y": 0,
+          "h": 8,
           "w": 10,
-          "h": 8
+          "x": 14,
+          "y": 0
         },
         "id": 67,
         "options": {
@@ -203,10 +203,10 @@
           "overrides": []
         },
         "gridPos": {
-          "x": 0,
-          "y": 8,
+          "h": 8,
           "w": 14,
-          "h": 8
+          "x": 0,
+          "y": 8
         },
         "id": 80,
         "options": {
@@ -260,10 +260,10 @@
           "overrides": []
         },
         "gridPos": {
-          "x": 0,
-          "y": 16,
+          "h": 10,
           "w": 14,
-          "h": 10
+          "x": 0,
+          "y": 16
         },
         "id": 81,
         "options": {
@@ -317,10 +317,10 @@
           "overrides": []
         },
         "gridPos": {
-          "x": 14,
-          "y": 16,
+          "h": 10,
           "w": 10,
-          "h": 10
+          "x": 14,
+          "y": 16
         },
         "id": 83,
         "options": {
@@ -374,10 +374,10 @@
           "overrides": []
         },
         "gridPos": {
-          "x": 14,
-          "y": 8,
+          "h": 8,
           "w": 10,
-          "h": 8
+          "x": 14,
+          "y": 8
         },
         "id": 86,
         "options": {
@@ -420,8 +420,8 @@
       "list": [
         {
           "current": {
-            "text": "21",
-            "value": "21"
+            "text": "22",
+            "value": "22"
           },
           "includeAll": false,
           "label": "Temp1NP",
@@ -438,12 +438,12 @@
               "value": "20"
             },
             {
-              "selected": true,
+              "selected": false,
               "text": "21",
               "value": "21"
             },
             {
-              "selected": false,
+              "selected": true,
               "text": "22",
               "value": "22"
             },
@@ -473,8 +473,8 @@
         },
         {
           "current": {
-            "text": "60",
-            "value": "60"
+            "text": "20",
+            "value": "20"
           },
           "includeAll": false,
           "label": "DoD",
@@ -486,7 +486,7 @@
               "value": "10"
             },
             {
-              "selected": false,
+              "selected": true,
               "text": "20",
               "value": "20"
             },
@@ -506,7 +506,7 @@
               "value": "50"
             },
             {
-              "selected": true,
+              "selected": false,
               "text": "60",
               "value": "60"
             },
@@ -594,8 +594,8 @@
         },
         {
           "current": {
-            "text": "12",
-            "value": "12"
+            "text": "16",
+            "value": "16"
           },
           "includeAll": false,
           "label": "CarAmp",
@@ -632,7 +632,7 @@
               "value": "11"
             },
             {
-              "selected": true,
+              "selected": false,
               "text": "12",
               "value": "12"
             },
@@ -652,7 +652,7 @@
               "value": "15"
             },
             {
-              "selected": false,
+              "selected": true,
               "text": "16",
               "value": "16"
             }
@@ -911,6 +911,6 @@
     "timezone": "",
     "title": "Prdikov",
     "uid": "q50mEhf7k",
-    "version": 836
+    "version": 854
   }
 }
