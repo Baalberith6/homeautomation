@@ -525,7 +525,7 @@ One function, `carStatus(car, other, chargeW)` (`CAR_STATUS_JS` in `build_dashbo
 | `ON` | `krb_w > 20` | `pill-sm-on` | Green (same as the Heat Pump `Compressor` pill, `pill-sm-comp`) | `#73bf69` |
 | `OFF` | `krb_w ≤ 20` | `pill-sm-off` | Gray | `#6a6a6a` |
 
-The body-temperature value next to the pill is colour-coded independently (4-tier ramp): blue ≤ 15 °C, green 15–40 °C, orange 40–60 °C, red > 60 °C. This carries the "hot mass after shutdown" safety cue without complicating the pill.
+The body-temperature value next to the pill is colour-coded independently, by the 7-band table in **Krb Temperature Color Logic** below (change 045). The fireplace runs at a nominal 60 °C and 70 °C is the normal working ceiling, so the nominal value is green or olive and only > 65 °C draws the eye; red is > 70 °C (hot) or ≤ 5 °C (cold). This carries the "hot mass after shutdown" safety cue without complicating the pill.
 
 **Aspirational** — the earlier 4-state model (OFF+cold/OFF+hot/ON+cool/ON+hot) folded body-temp bands into the pill itself for tighter colour signalling. Not implemented; documented here so it can be revisited if/when the simple 2-state pill proves insufficient.
 

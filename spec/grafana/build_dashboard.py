@@ -1828,7 +1828,7 @@ PANEL_83_CONTENT = r"""<style>
       {{#if (gt krb_w 20)}}<span class="pill-sm pill-sm-on"><span class="dot"></span>On</span>{{else}}<span class="pill-sm pill-sm-off"><span class="dot"></span>Off</span>{{/if}}
     </div>
     <div class="htile-row">
-      <span class="big" style="color:{{#if (gt krb_t 60)}}#f2495c{{else if (gt krb_t 40)}}#FF9830{{else if (gt krb_t 15)}}#73bf69{{else}}#5794F2{{/if}}">{{krb_t}}&deg;</span>
+      <span class="big" style="color:{{#if (gt krb_t 70)}}#f2495c{{else if (gt krb_t 65)}}#c87060{{else if (gt krb_t 60)}}#9d9865{{else if (gt krb_t 15)}}#73bf69{{else if (gt krb_t 10)}}#9d9865{{else if (gt krb_t 5)}}#c87060{{else}}#f2495c{{/if}}">{{krb_t}}&deg;</span>
       <span style="font-size:16px;font-weight:700;line-height:1;color:#5794F2">{{#if (gt krb_trend 0)}}&uarr;{{else if (gt 0 krb_trend)}}&darr;{{else}}&mdash;{{/if}} {{krb_trend}}<span style="font-size:12px;font-weight:600;color:#8e8e8e"> &deg;/h</span></span>
     </div>
   </div>

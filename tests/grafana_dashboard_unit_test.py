@@ -230,3 +230,24 @@ def test_panel83_every_pill_class_has_a_rule():
     assert used
     missing = sorted(c for c in used if '.%s{' % c not in style)
     assert not missing, 'no rule for %s' % missing
+
+
+# Change 045: the Krb temperature of panel 83 uses the 7-band table of grafana-spec.md.
+KRB_TEMP_BANDS = [
+    (70, '#f2495c'),
+    (65, '#c87060'),
+    (60, '#9d9865'),
+    (15, '#73bf69'),
+    (10, '#9d9865'),
+    (5, '#c87060'),
+]
+KRB_TEMP_ELSE = '#f2495c'
+
+
+def test_panel83_krb_temp_colour_bands():
+    m = re.search(r'style="color:(\{\{#if \(gt krb_t .*?\{\{/if\}\})">\{\{krb_t\}\}', bd.PANEL_83_CONTENT)
+    assert m, 'no colour expression for krb_t in panel 83'
+    expr = m.group(1)
+    steps = [(int(t), c) for t, c in re.findall(r'\(gt krb_t (\d+)\)\}\}(#[0-9A-Fa-f]{6})', expr)]
+    assert steps == KRB_TEMP_BANDS
+    assert re.search(r'\{\{else\}\}(#[0-9A-Fa-f]{6})\{\{/if\}\}$', expr).group(1) == KRB_TEMP_ELSE
