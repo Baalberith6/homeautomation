@@ -18,6 +18,7 @@ termostat_temp_1np = None  # None until the first command/Termostat1NP (change 0
 TERMOSTAT_DEFAULT = 21.0   # used by a boost that comes before the first command/Termostat1NP
 is_boosting = False
 applied_is_day = None      # the window of the last Rehau write
+compressor_seen = False    # False until the first compressor message after a start (change 002)
 
 BOOST_OFFSET = 1.0         # both floors, while the heating compressor runs (024, D5)
 NIGHT_OFFSET = -1.0        # ground floor only, outside the day window (024, D2)
@@ -147,39 +148,55 @@ def apply_thermostats(include_netatmo=True):
 
     # Netatmo rooms (only on boost transitions, not on base temp changes)
     if include_netatmo:
-        try:
-            timestamp = int(time.time())
-            end_time = timestamp + NETATMO_END_TIME_SECONDS
-
-            auth = pyatmo.NetatmoOAuth2(
-                client_id=netatmoClientId,
-                client_secret=netatmoClientSecret,
-                scope="read_thermostat write_thermostat"
-            )
-            auth.extra["refresh_token"] = read_string_from_file()
-            auth.token_updater = save_string_to_file
-            auth.refresh_tokens()
-
-            home_status = pyatmo.HomeStatus(
-                auth, home_id=netatmoConfig["home_id"]
-            )
-            for room_name in NETATMO_ROOMS:
-                room_id = netatmoConfig["room_id_" + room_name]
-                if c["debug"]:
-                    print(f"[estia_optimizer] Netatmo {room_name}: "
-                          f"manual {netatmo_temp}C, "
-                          f"end_time +{NETATMO_END_TIME_SECONDS}s")
-                home_status.set_room_thermpoint(
-                    mode="manual", temp=netatmo_temp,
-                    room_id=room_id, end_time=end_time
-                )
-        except Exception as e:
-            log.error(f"Netatmo error: {e}")
+        write_netatmo(netatmo_temp if is_boosting else None)
 
     netatmo_note = "" if include_netatmo else " (Netatmo not written)"
+    netatmo_value = (f"{netatmo_temp}C" if is_boosting or not include_netatmo
+                     else "schedule")
     print(f"[estia_optimizer] Thermostats set: Rehau {temp}C, "
-          f"Netatmo {netatmo_temp}C{netatmo_note} "
+          f"Netatmo {netatmo_value}{netatmo_note} "
           f"(boosting={is_boosting})")
+
+
+def write_netatmo(temp):
+    """Writes the seven Netatmo rooms. temp=None returns them to their
+    app schedule (mode home); a number sets manual for 4 h (change 002)."""
+    try:
+        timestamp = int(time.time())
+        end_time = timestamp + NETATMO_END_TIME_SECONDS
+
+        auth = pyatmo.NetatmoOAuth2(
+            client_id=netatmoClientId,
+            client_secret=netatmoClientSecret,
+            scope="read_thermostat write_thermostat"
+        )
+        auth.extra["refresh_token"] = read_string_from_file()
+        auth.token_updater = save_string_to_file
+        auth.refresh_tokens()
+
+        home_status = pyatmo.HomeStatus(
+            auth, home_id=netatmoConfig["home_id"]
+        )
+        for room_name in NETATMO_ROOMS:
+            room_id = netatmoConfig["room_id_" + room_name]
+            if temp is None:
+                if c["debug"]:
+                    print(f"[estia_optimizer] Netatmo {room_name}: "
+                          f"home (schedule)")
+                home_status.set_room_thermpoint(
+                    mode="home", room_id=room_id
+                )
+            else:
+                if c["debug"]:
+                    print(f"[estia_optimizer] Netatmo {room_name}: "
+                          f"manual {temp}C, "
+                          f"end_time +{NETATMO_END_TIME_SECONDS}s")
+                home_status.set_room_thermpoint(
+                    mode="manual", temp=temp,
+                    room_id=room_id, end_time=end_time
+                )
+    except Exception as e:
+        log.error(f"Netatmo error: {e}")
 
 
 def subscribe(client: mqtt_client, topics: [str]):
@@ -188,9 +205,12 @@ def subscribe(client: mqtt_client, topics: [str]):
         if len(topicParts) < 2:
             return
 
-        global applied_is_day, is_boosting, termostat_temp_1np
+        global applied_is_day, compressor_seen, is_boosting
+        global termostat_temp_1np
         if topicParts[1] == "estia":  # heating compressor state
             active = msg.payload.decode() == "True"
+            first = not compressor_seen  # change 002, rule 3
+            compressor_seen = True
             day = is_day(_now().hour)
             if c["debug"]:
                 print(f"[estia_optimizer] heating_compressor_active="
@@ -207,6 +227,9 @@ def subscribe(client: mqtt_client, topics: [str]):
                 is_boosting = False
                 applied_is_day = day
                 apply_thermostats()
+            elif first and not active:  # change 002, rule 3
+                log.info("Netatmo rooms back to schedule at start")
+                write_netatmo(None)
             elif (termostat_temp_1np is not None
                   and applied_is_day is not None
                   and day != applied_is_day):  # change 024, rules 1 and 2

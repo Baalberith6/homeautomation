@@ -14,6 +14,7 @@ class TestEstiaOptimizer(unittest.TestCase):
     def setUp(self):
         estia_optimizer.is_boosting = False
         estia_optimizer.termostat_temp_1np = 21.0
+        estia_optimizer.compressor_seen = True  # change 002: not the first message
 
     @patch('estia_optimizer.apply_thermostats')
     def test_compressor_active_starts_boosting(self, mock_apply):
@@ -222,6 +223,7 @@ class TestNightSetback(unittest.TestCase):
         estia_optimizer.is_boosting = False
         estia_optimizer.termostat_temp_1np = 21.0
         estia_optimizer.applied_is_day = None
+        estia_optimizer.compressor_seen = True  # change 002: not the first message
         self._reset_rooms()
         self.addCleanup(self._reset_state)
         self.clock = patch.object(estia_optimizer, "_now", return_value=datetime(2026, 10, 22, 12, 0))
@@ -240,6 +242,7 @@ class TestNightSetback(unittest.TestCase):
         estia_optimizer.is_boosting = False
         estia_optimizer.termostat_temp_1np = 21.0
         estia_optimizer.applied_is_day = None
+        estia_optimizer.compressor_seen = True
         self._reset_rooms()
 
     def _at(self, hour, minute=0):
@@ -337,6 +340,126 @@ class TestNightSetback(unittest.TestCase):
         self._at(19)
         out = self._send("command/Termostat1NP", "21.0")
         self.assertEqual(out.count("Window day -> night: Rehau base 20.0C"), 1)
+
+
+@patch("estia_optimizer.read_string_from_file", return_value="token")
+@patch("estia_optimizer.pyatmo")
+@patch("estia_optimizer.requests.post")
+class TestNetatmoSchedule(unittest.TestCase):
+    """Change 002: the Netatmo rooms return to their schedule when the boost ends."""
+
+    COMPRESSOR = "bool/estia/heating_compressor_active"
+
+    def setUp(self):
+        estia_optimizer.is_boosting = False
+        estia_optimizer.termostat_temp_1np = 21.0
+        estia_optimizer.applied_is_day = None
+        estia_optimizer.compressor_seen = False
+        self._reset_rooms()
+        self.addCleanup(self._reset_state)
+        clock = patch.object(estia_optimizer, "_now", return_value=datetime(2026, 10, 22, 12, 0))
+        clock.start()
+        self.addCleanup(clock.stop)
+        fresh = patch.object(estia_optimizer, "rehau_log", common.ConnectionLog(estia_optimizer.log, "Rehau"))
+        fresh.start()
+        self.addCleanup(fresh.stop)
+
+    @staticmethod
+    def _reset_rooms():
+        for room in estia_optimizer.rooms:
+            room.currentTemp = 0
+
+    def _reset_state(self):
+        estia_optimizer.is_boosting = False
+        estia_optimizer.termostat_temp_1np = 21.0
+        estia_optimizer.applied_is_day = None
+        estia_optimizer.compressor_seen = True
+        self._reset_rooms()
+
+    @staticmethod
+    def _send(topic, payload):
+        msg = MagicMock()
+        msg.topic = topic
+        msg.payload.decode.return_value = payload
+        client = MagicMock()
+        estia_optimizer.subscribe(client, [topic])
+        with patch("sys.stdout", new_callable=io.StringIO) as out:
+            client.on_message(client, None, msg)
+        return out.getvalue()
+
+    @staticmethod
+    def _apply():
+        with patch("sys.stdout", new_callable=io.StringIO) as out:
+            estia_optimizer.apply_thermostats()
+        return out.getvalue()
+
+    @staticmethod
+    def _room_ids():
+        return [estia_optimizer.netatmoConfig["room_id_" + name]
+                for name in estia_optimizer.NETATMO_ROOMS]
+
+    def test_stop_sends_home_to_seven_rooms(self, post, pyatmo, _token):
+        post.return_value = MagicMock(status_code=200)
+        self._apply()
+        thermpoint = pyatmo.HomeStatus.return_value.set_room_thermpoint
+        self.assertEqual(thermpoint.call_count, 7)
+        self.assertEqual([c.kwargs["room_id"] for c in thermpoint.call_args_list], self._room_ids())
+        for call in thermpoint.call_args_list:
+            self.assertEqual(call.kwargs["mode"], "home")
+            self.assertNotIn("temp", call.kwargs)
+            self.assertNotIn("end_time", call.kwargs)
+            self.assertEqual(call.args, ())
+
+    def test_boost_start_sends_manual(self, post, pyatmo, _token):
+        post.return_value = MagicMock(status_code=200)
+        estia_optimizer.is_boosting = True
+        with patch("estia_optimizer.time.time", return_value=1000):
+            self._apply()
+        thermpoint = pyatmo.HomeStatus.return_value.set_room_thermpoint
+        self.assertEqual(thermpoint.call_count, 7)
+        for call in thermpoint.call_args_list:
+            self.assertEqual(call.kwargs["mode"], "manual")
+            self.assertEqual(call.kwargs["temp"], 22.0)
+            self.assertEqual(call.kwargs["end_time"], 15400)
+
+    def test_stop_line_says_schedule(self, post, pyatmo, _token):
+        post.return_value = MagicMock(status_code=200)
+        out = self._apply()
+        self.assertEqual(out.count("Netatmo schedule"), 1)
+        self.assertNotIn("Netatmo 21.0C", out)
+
+    def test_first_false_after_start_sends_home_once(self, post, pyatmo, _token):
+        with self.assertLogs("estia_optimizer", "INFO") as logs:
+            self._send(self.COMPRESSOR, "False")
+        thermpoint = pyatmo.HomeStatus.return_value.set_room_thermpoint
+        self.assertEqual(thermpoint.call_count, 7)
+        for call in thermpoint.call_args_list:
+            self.assertEqual(call.kwargs["mode"], "home")
+        post.assert_not_called()
+        self.assertFalse(estia_optimizer.is_boosting)
+        self.assertTrue(estia_optimizer.compressor_seen)
+        lines = [r for r in logs.output if "Netatmo rooms back to schedule at start" in r]
+        self.assertEqual(len(lines), 1)
+        self._send(self.COMPRESSOR, "False")
+        self.assertEqual(thermpoint.call_count, 7)
+
+    def test_first_true_after_start_boosts_without_home(self, post, pyatmo, _token):
+        post.return_value = MagicMock(status_code=200)
+        self._send(self.COMPRESSOR, "True")
+        self.assertTrue(estia_optimizer.is_boosting)
+        thermpoint = pyatmo.HomeStatus.return_value.set_room_thermpoint
+        self.assertEqual(thermpoint.call_count, 7)
+        for call in thermpoint.call_args_list:
+            self.assertEqual(call.kwargs["mode"], "manual")
+
+    def test_netatmo_error_on_stop_logs_error(self, post, pyatmo, _token):
+        post.return_value = MagicMock(status_code=200)
+        pyatmo.HomeStatus.side_effect = Exception("boom")
+        with self.assertLogs("estia_optimizer", "ERROR") as logs:
+            self._apply()
+        errors = [r for r in logs.output if "Netatmo error: boom" in r]
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(post.call_count, 7)
 
 
 if __name__ == '__main__':
