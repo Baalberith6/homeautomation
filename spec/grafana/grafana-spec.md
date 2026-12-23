@@ -490,7 +490,7 @@ OTE bars rendered at opacity `.15` (low background fill).
 
 ### Rain (locked)
 
-`#B877D9` — used only for rain volume / rain sparkline. Not reused for any other role.
+`#B877D9` — used for rain volume / rain sparkline. One exception: a phase load above 5.7 kW in panel 80 (change 046).
 
 ### Status pills — canonical per-entity states
 
