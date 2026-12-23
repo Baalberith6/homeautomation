@@ -200,7 +200,7 @@ This section locks the canonical color mapping for the dashboard (visual referen
 | `--blue` | `#5794F2` | Solar identity / humidity / SoC top tier (>90) / forecast low |
 | `--blue-light` | `#73C0F5` | Solar production tier 4–6 kW / grid export mild |
 | `--blue-dark` | `#3d6fd4` | Solar production tier >8 kW |
-| `--purple` | `#B877D9` | Rain (only — not reused) |
+| `--purple` | `#B877D9` | Rain. One exception: a phase load above 5.7 kW in panel 80 (change 046) |
 | `--dim` | `#8e8e8e` | Dim labels / idle values |
 | `--muted` | `#555` | Zero-line / heavily muted decoration |
 | `--text` | `#d8d9da` | Primary text |
@@ -330,7 +330,7 @@ Mirrors the Battery SoC ramp exactly:
 | 10–20% | `#FF6B3D` |
 | < 10% | `#f2495c` |
 
-Retires panel-61's 3-step ramp. Purple `#B877D9` no longer used for cars — reserved exclusively for rain.
+Retires panel-61's 3-step ramp. Purple `#B877D9` no longer used for cars — reserved for rain, with one exception: a phase load above 5.7 kW in panel 80 (change 046).
 
 **Bar rendering (panel-61 technique, hard bands):** the SoC bar carries a full-width gradient with **hard stops** at 10 / 20 / 30 / 90 %, so each tier occupies a fixed width of the track regardless of current SoC. An opaque cover (width = 100 − SoC %) is drawn on top of the unfilled right portion. This prevents the earlier behaviour where the whole red-orange-green ramp stretched to fit the fill width; instead, each colour band has a constant on-screen length and the current SoC is communicated by where the cover starts.
 
@@ -414,7 +414,8 @@ Stroke-only rendering keeps the kW values in the bar below as the dominant reado
 | ≤ 1 kW | `#73bf69` green |
 | 1 – 2 kW | `#FADE2A` yellow |
 | 2 – 3 kW | `#FF9830` orange |
-| > 3 kW | `#f2495c` red — over-threshold; phase visually flagged in the bar |
+| 3 – 5.7 kW | `#f2495c` red — over-threshold; phase visually flagged in the bar |
+| > 5.7 kW | `#B877D9` purple — the load of the phase is above about 25 A (230 V × 25 A = 5.75 kW). It is the load, not the current at the grid meter (change 046) |
 
 **Per-segment text (light `#e8e8e8` on desaturated fills, single line at y=20):**
 - Combined "L1 3.12 kW" on one line: label 10px weight 700, value 12px weight 800, unit 9px `#a8a9aa` weight 600
@@ -489,7 +490,7 @@ OTE bars rendered at opacity `.15` (low background fill).
 
 ### Rain (locked)
 
-`#B877D9` — used only for rain volume / rain sparkline. Not reused for any other role.
+`#B877D9` — used for rain volume / rain sparkline. One exception: a phase load above 5.7 kW in panel 80 (change 046).
 
 ### Status pills — canonical per-entity states
 
@@ -901,6 +902,7 @@ Applied to: Solar value (48px), Grid value (48px), Battery SoC in Inverter (32px
 
 | Load | Color | Hex |
 |------|-------|-----|
+| > 5.7 kW | Purple | `#B877D9` |
 | > 3 kW | Red | `#f2495c` |
 | > 2 kW | Orange | `#FF9830` |
 | > 1 kW | Yellow | `#FADE2A` |

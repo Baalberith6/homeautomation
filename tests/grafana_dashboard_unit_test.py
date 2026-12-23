@@ -251,3 +251,25 @@ def test_panel83_krb_temp_colour_bands():
     steps = [(int(t), c) for t, c in re.findall(r'\(gt krb_t (\d+)\)\}\}(#[0-9A-Fa-f]{6})', expr)]
     assert steps == KRB_TEMP_BANDS
     assert re.search(r'\{\{else\}\}(#[0-9A-Fa-f]{6})\{\{/if\}\}$', expr).group(1) == KRB_TEMP_ELSE
+
+
+# Change 046: panel 80, the colour of a phase in the L1 / L2 / L3 bar.
+@needs_node
+@pytest.mark.parametrize('kw,colour', [
+    (0, '#73bf69'),
+    (1, '#73bf69'),
+    (1.01, '#FADE2A'),
+    (2, '#FADE2A'),
+    (2.01, '#FF9830'),
+    (3, '#FF9830'),
+    (3.01, '#f2495c'),
+    (5.7, '#f2495c'),
+    (5.71, '#B877D9'),
+    (8, '#B877D9'),
+])
+def test_panel80_phase_colour_steps(kw, colour):
+    m = re.search(r'^function phaseColor\(kw\)\{.*?^\}', bd.PANEL_80_AFTER_RENDER, re.M | re.S)
+    assert m, 'no phaseColor function in panel 80'
+    script = m.group(0) + '\nprocess.stdout.write(phaseColor(%s));' % kw
+    out = subprocess.run(['node', '-e', script], capture_output=True, text=True, timeout=10, check=True)
+    assert out.stdout == colour
