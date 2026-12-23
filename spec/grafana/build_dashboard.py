@@ -848,6 +848,7 @@ function ensureMarker(c){var id="arr-"+c.replace("#","");if(document.getElementB
 
 // Phase color by kW tier
 function phaseColor(kw){
+  if(kw>5.7)return"#B877D9";
   if(kw>3)return"#f2495c";
   if(kw>2)return"#FF9830";
   if(kw>1)return"#FADE2A";
