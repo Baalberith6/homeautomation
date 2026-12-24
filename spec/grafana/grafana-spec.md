@@ -446,7 +446,8 @@ Three tiles, left to right: **Krb · COP · Heat Pump**. Chart legend above the 
 - Other subtext (target / "excellent") removed
 
 **Heat Pump tile:**
-- Caption: `Heat Pump`, Running/Idle pill top-right
+- Caption: `Heat Pump`, two pills top-right in one group (gap 4 px): the state of the heat pump (`Compressor` / `Heat coil` / `Off`), then the water pump (`Pump`, change 047). See the **Status pills → Heat pump** and **Water pump** tables below
+- The caption and the pills do not break. If the group does not fit next to the caption, it wraps to a second line (`.htile-head-hp`)
 - Two paired temps, 28 px each, separated by slash:
   - `out` (heated feed going out to the loop)
   - `in` (cooler water returning from the loop)
@@ -519,6 +520,12 @@ One function, `carStatus(car, other, chargeW)` (`CAR_STATUS_JS` in `build_dashbo
 |---|---|---|---|
 | `ON` | Green | `#73bf69` | Compressor running |
 | `OFF` | Gray | `#6a6a6a` | Idle / standby |
+
+**Water pump** (change 047) — one text, two colours; to the right of the heat pump pill:
+| State | Condition | Pill class | Colour | Hex |
+|---|---|---|---|---|
+| `PUMP` | `pump > 0` (`estia.pump_on`) | `pill-sm-on` | Green | `#73bf69` |
+| `PUMP` | else, also with no value in the range | `pill-sm-off` | Gray | `#6a6a6a` |
 
 **Krb (fireplace)** — current implementation is a simple 2-state pill driven by fireplace power draw:
 | State | Condition | Pill class | Colour | Hex |
@@ -1671,6 +1678,7 @@ from(bucket: "default")
 | `out_temp` | Supply water temperature (heated, to loop) | °C |
 | `compressor_on` | Compressor running — water or heating circuit (float 0/1) | 0/1 |
 | `coil_on` | Backup coil/heater running — water or heating circuit (float 0/1) | 0/1 |
+| `pump_on` | Water pump running, from byte 20 of `ACStateData`, bit `0x04` (float 0/1, change 047) | 0/1 |
 | `compressor_active` | Compressor running (boolean via `bool/` prefix, legacy) | bool |
 
 ### Fireplace sensor (measurement: `becka`)
