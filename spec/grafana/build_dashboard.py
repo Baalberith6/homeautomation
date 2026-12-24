@@ -1691,6 +1691,17 @@ coil_rec = union(tables: [coil_default, coil_real])
   |> sort(columns: ["_time"]) |> last()
   |> findRecord(fn: (key) => true, idx: 0)
 
+// -- Water pump on (float 0/1; change 047) --
+pump_default = array.from(rows: [{_time: 2000-01-01T00:00:00Z, _value: 0.0}])
+pump_real = from(bucket: "default")
+  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)
+  |> filter(fn: (r) => r._measurement == "estia" and r._field == "pump_on")
+  |> last()
+  |> keep(columns: ["_time", "_value"])
+pump_rec = union(tables: [pump_default, pump_real])
+  |> sort(columns: ["_time"]) |> last()
+  |> findRecord(fn: (key) => true, idx: 0)
+
 // -- Estia temps --
 out_temp_default = array.from(rows: [{_time: 2000-01-01T00:00:00Z, _value: 0.0}])
 out_temp_real = from(bucket: "default")
@@ -1784,6 +1795,7 @@ array.from(rows: [{
   cop_3h: cop_delta,
   compressor: if exists comp_rec._value then comp_rec._value else 0.0,
   coil: if exists coil_rec._value then coil_rec._value else 0.0,
+  pump: if exists pump_rec._value then pump_rec._value else 0.0,
   out_temp: out_temp_val,
   in_temp: in_temp_val,
   out_delta: out_delta,
@@ -1812,6 +1824,9 @@ PANEL_83_CONTENT = r"""<style>
 .pill-sm-off{background:rgba(142,142,142,.10);color:#6a6a6a;border-color:rgba(142,142,142,.18)}
 .pill-sm-on{background:rgba(115,191,105,.14);color:#73bf69;border-color:rgba(115,191,105,.28)}
 .pill-sm .dot{width:6px;height:6px;border-radius:50%;background:currentColor}
+.htile-head-hp{flex-wrap:wrap;gap:2px 4px}
+.htile-head-hp .lab,.htile-head-hp .pill-sm{white-space:nowrap}
+.pill-group{display:inline-flex;gap:4px}
 .htile-row{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
 .tc-chart{flex:1;min-height:80px;margin:0 -4px}
 .hstats{font-family:'Inter','Helvetica Neue',Arial,sans-serif;display:flex;background:#111217;overflow:hidden;flex-shrink:0}
@@ -1841,9 +1856,12 @@ PANEL_83_CONTENT = r"""<style>
     </div>
   </div>
   <div class="htile">
-    <div class="htile-head">
+    <div class="htile-head htile-head-hp">
       <span class="lab">Heat Pump</span>
-      {{#if (gt compressor 0)}}<span class="pill-sm pill-sm-comp"><span class="dot"></span>Compressor</span>{{else if (gt coil 0)}}<span class="pill-sm pill-sm-coil"><span class="dot"></span>Heat coil</span>{{else}}<span class="pill-sm pill-sm-off"><span class="dot"></span>Off</span>{{/if}}
+      <span class="pill-group">
+        {{#if (gt compressor 0)}}<span class="pill-sm pill-sm-comp"><span class="dot"></span>Compressor</span>{{else if (gt coil 0)}}<span class="pill-sm pill-sm-coil"><span class="dot"></span>Heat coil</span>{{else}}<span class="pill-sm pill-sm-off"><span class="dot"></span>Off</span>{{/if}}
+        {{#if (gt pump 0)}}<span class="pill-sm pill-sm-on"><span class="dot"></span>Pump</span>{{else}}<span class="pill-sm pill-sm-off"><span class="dot"></span>Pump</span>{{/if}}
+      </span>
     </div>
     <div class="htile-row">
       <span style="font-size:28px;font-weight:700;line-height:1;color:{{#if (gt out_delta 1)}}#FF9830{{else if (gt out_delta 0.5)}}#FDBA2D{{else if (gt out_delta 0)}}#FADE2A{{else if (gt out_delta -1)}}#D0E64B{{else if (gt out_delta -2)}}#A5D87D{{else if (gt out_delta -3)}}#7EC4C3{{else if (gt out_delta -4)}}#6AACE2{{else}}#5794F2{{/if}}">{{out_temp}}&deg;<span style="font-size:11px;font-weight:600;color:#8e8e8e;margin-left:3px">out</span></span>
