@@ -1,4 +1,5 @@
 import asyncio
+import io
 import unittest
 from unittest.mock import patch, MagicMock, AsyncMock
 
@@ -463,6 +464,84 @@ class TestForgetToken(unittest.TestCase):
                                      [None, None, None, LoopBreak])
         self.assertEqual([c[0][0] for c in sleep.call_args_list], [60, 300, 600, 3600])
         self.assertEqual(api.forget_token.call_count, 1)
+
+
+class TestPumpState(unittest.TestCase):
+    """Change 047: byte 20 of ACStateData, bit 0x04, is the water pump."""
+
+    # Read live on 2026-12-24 13:50 CET: the pump on, the compressor and both coils off.
+    LIVE_STATE = "0884000003064848000000030648480000000004636363633600ff010000844848524e52"
+
+    CURRENT_TOPICS = [
+        "home/estia/in_temp", "home/estia/out_temp", "home/estia/target_temp", "home/estia/outside_temp",
+        "bool/estia/compressor_active", "home/estia/compressor_on", "home/estia/coil_on",
+        "bool/estia/heating_compressor_active",
+    ]
+
+    def _with_byte_20(self, value):
+        return self.LIVE_STATE[:38] + value + self.LIVE_STATE[40:]
+
+    def _run(self, *states):
+        """Run one cycle for each state. Returns the publishes [(topic, payload)] and the log output."""
+        mock_client = MagicMock()
+        sleeps = [None] * (len(states) - 1) + [LoopBreak]
+        details = [{"ACStateData": s, "TWI_Temp": "63", "TWO_Temp": "63", "TO_Temp": "36"} for s in states]
+        with patch('estia.time.sleep', side_effect=sleeps), \
+                patch('estia.connect_mqtt', return_value=mock_client), \
+                patch('estia.ToshibaAcHttpApi') as mock_api_cls, \
+                patch('sys.stdout', new_callable=io.StringIO) as out:
+            mock_api_cls.return_value = AsyncMock()
+            mock_api_cls.return_value.get_device_detail = AsyncMock(side_effect=details)
+            import estia
+            with self.assertRaises(LoopBreak):
+                asyncio.run(estia.main())
+        return [call[0] for call in mock_client.publish.call_args_list], out.getvalue()
+
+    def test_decode_pump_on(self):
+        from estia import decode_pump
+        for value in ("04", "06"):
+            with self.subTest(value):
+                self.assertIs(decode_pump(self._with_byte_20(value)), True)
+
+    def test_decode_pump_off(self):
+        from estia import decode_pump
+        for value in ("00", "02"):
+            with self.subTest(value):
+                self.assertIs(decode_pump(self._with_byte_20(value)), False)
+
+    def test_decode_pump_unknown(self):
+        from estia import decode_pump
+        states = {
+            "ff": self._with_byte_20("ff"), "34 characters": self.LIVE_STATE[:34],
+            "39 characters": self.LIVE_STATE[:39], "empty": "", "not hexadecimal": self._with_byte_20("zz"),
+        }
+        for name, state in states.items():
+            with self.subTest(name):
+                self.assertIsNone(decode_pump(state))
+
+    def test_live_state_publishes_pump_on(self):
+        published, _ = self._run(self.LIVE_STATE)
+        self.assertEqual(1.0, dict(published)["home/estia/pump_on"])
+        self.assertEqual(0.0, dict(published)["home/estia/compressor_on"])
+
+    def test_pump_off_publishes_zero(self):
+        published, _ = self._run(self._with_byte_20("00"))
+        self.assertEqual(0.0, dict(published)["home/estia/pump_on"])
+
+    def test_short_state_keeps_the_current_topics(self):
+        published, out = self._run(self.LIVE_STATE[:34])
+        self.assertEqual(self.CURRENT_TOPICS, [topic for topic, _ in published])
+        self.assertNotIn("ERROR", out)
+
+    def test_pump_is_published_last(self):
+        published, _ = self._run(self.LIVE_STATE)
+        self.assertEqual(self.CURRENT_TOPICS + ["home/estia/pump_on"], [topic for topic, _ in published])
+
+    def test_state_is_logged_only_on_change(self):
+        _, out = self._run(*[self._with_byte_20(value) for value in ("04", "04", "06", "06")])
+        lines = [line for line in out.splitlines() if "State bytes 1-20:" in line]
+        self.assertEqual(lines, [
+            "INFO estia: State bytes 1-20: " + self._with_byte_20(value)[:40] for value in ("04", "06")])
 
 
 if __name__ == '__main__':

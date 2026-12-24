@@ -253,6 +253,43 @@ def test_panel83_krb_temp_colour_bands():
     assert re.search(r'\{\{else\}\}(#[0-9A-Fa-f]{6})\{\{/if\}\}$', expr).group(1) == KRB_TEMP_ELSE
 
 
+# Change 047: the water pump pill of panel 83, next to the pill of the compressor.
+PUMP_PILL = ('{{#if (gt pump 0)}}<span class="pill-sm pill-sm-on"><span class="dot"></span>Pump</span>'
+             '{{else}}<span class="pill-sm pill-sm-off"><span class="dot"></span>Pump</span>{{/if}}')
+COMPRESSOR_PILL = (
+    '{{#if (gt compressor 0)}}<span class="pill-sm pill-sm-comp"><span class="dot"></span>Compressor</span>'
+    '{{else if (gt coil 0)}}<span class="pill-sm pill-sm-coil"><span class="dot"></span>Heat coil</span>'
+    '{{else}}<span class="pill-sm pill-sm-off"><span class="dot"></span>Off</span>{{/if}}')
+
+
+def test_panel83_query_reads_pump_on():
+    query = bd.PANEL_83_QUERY
+    assert 'r._measurement == "estia" and r._field == "pump_on"' in query
+    assert re.search(r'pump_default = array\.from\(rows: \[\{_time: 2000-01-01T00:00:00Z, _value: 0\.0\}\]\)', query)
+    assert 'pump: if exists pump_rec._value then pump_rec._value else 0.0,' in query
+
+
+def test_panel83_pump_pill_states():
+    # One text, two colours (spec 047, revision 1).
+    assert bd.PANEL_83_CONTENT.count(PUMP_PILL) == 1
+    assert bd.PANEL_83_CONTENT.count('</span>Pump') == 2
+
+
+def test_panel83_current_pill_unchanged():
+    assert bd.PANEL_83_CONTENT.count(COMPRESSOR_PILL) == 1
+
+
+def test_panel83_pump_pill_layout():
+    group = re.search(r'<div class="htile-head htile-head-hp">\s*<span class="lab">Heat Pump</span>\s*'
+                      r'<span class="pill-group">(.*?)</span>\s*</div>', bd.PANEL_83_CONTENT, re.S)
+    assert group, 'no pill group in the header of the Heat Pump tile'
+    assert re.sub(r'\s*\n\s*', '', group.group(1)) == COMPRESSOR_PILL + PUMP_PILL
+    style = _panel83_style()
+    assert '.htile-head-hp{flex-wrap:wrap;' in style
+    assert '.htile-head-hp .lab,.htile-head-hp .pill-sm{white-space:nowrap}' in style
+    assert '.pill-group{display:inline-flex;gap:4px}' in style
+
+
 # Change 046: panel 80, the colour of a phase in the L1 / L2 / L3 bar.
 @needs_node
 @pytest.mark.parametrize('kw,colour', [
