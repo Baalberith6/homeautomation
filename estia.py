@@ -33,6 +33,19 @@ def hex_to_number_2(hex_code):
 # 64 -> 26
 # 60 -> 24
 
+def decode_pump(state):
+    """The water pump from byte 20 of ACStateData: True, False, or None if unknown (change 047).
+
+    Bit 0x04 is the pump. "ff" means "no value". It raises no error on a short or changed string.
+    """
+    try:
+        raw = bytes.fromhex(state[38:40])
+    except ValueError:
+        return None
+    if len(raw) != 1 or raw[0] == 0xFF:
+        return None
+    return bool(raw[0] & 0x04)
+
 async def main():
     client = connect_mqtt("toshiba-estia")
     client.loop_start()
@@ -45,6 +58,7 @@ async def main():
     previous_in_temp = 0
     previous_out_temp = 0
     tuv_active_latest = 999
+    previous_byte_20 = None
     while True:
         # Toshiba calls: a failure drops the token and waits for the backoff (change 019).
         try:
@@ -76,7 +90,7 @@ async def main():
                 "waterTemp": hex_to_number(s[2:4]),
                 "waterActiveCompressor": tuv_compressor_active,
                 "waterActiveCoil": tuv_coil_active,
-                "heatingActive": s[8:10] == "03", # maybe pump?
+                "heatingActive": s[8:10] == "03", # the heating switch, 03 on / 02 off (change 047)
                 "1112": s[10:12],
                 "manualHeatingTemp": hex_to_number(s[12:14]),
                 "autoHeatingTemp": hex_to_number(s[14:16]),
@@ -112,6 +126,13 @@ async def main():
                 "bool/estia/heating_compressor_active",
                 data["heatingActiveCompressor"]
             ).wait_for_publish()
+            # After the current topics: an error here must not stop them (change 047).
+            pump_on = decode_pump(s)
+            if pump_on is not None:
+                client.publish("home/estia/pump_on", 1.0 if pump_on else 0.0).wait_for_publish()
+            if s[38:40] != previous_byte_20:
+                log.info(f"State bytes 1-20: {s[:40]}")
+                previous_byte_20 = s[38:40]
 
             previous_in_temp = in_temp
             previous_out_temp = out_temp
