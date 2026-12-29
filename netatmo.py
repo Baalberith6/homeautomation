@@ -16,6 +16,22 @@ log = get_logger("netatmo")
 NETATMO_GRACE_S = 15 * 60
 api_log = ConnectionLog(log, "Netatmo", grace=NETATMO_GRACE_S, alert_after=HTTP_ALERT_AFTER)
 
+ROOMS = ["hala", "kupelna", "chodba", "hostovska", "julinka", "kubo", "spalna"]
+# One log for each room: a valve with a flat battery has no data, and the other rooms go on (048).
+room_logs = {room: ConnectionLog(log, "Netatmo room " + room, grace=NETATMO_GRACE_S,
+                                 alert_after=HTTP_ALERT_AFTER) for room in ROOMS}
+
+
+def missing_data(room):
+    """The reason why a room of the response cannot be published, or None (048)."""
+    if room is None:
+        return "not in the response"
+    for field in ("therm_measured_temperature", "heating_power_request"):
+        if room.get(field) is None:
+            return "no " + field
+    return None
+
+
 def save_string_to_file(content):
     """
     Save a string into an existing file, overwriting the content.
@@ -77,8 +93,13 @@ async def main():
                 tokenRefresher = 0
 
             home_status.update()
-            for room_name in ["hala", "kupelna", "chodba", "hostovska", "julinka", "kubo", "spalna"]:
+            for room_name in ROOMS:
                 room = home_status.rooms.get(netatmoConfig["room_id_" + room_name])
+                missing = missing_data(room)
+                if missing:
+                    room_logs[room_name].failed(missing)
+                    continue
+                room_logs[room_name].ok()
 
                 client.publish("home/netatmo/temp_curr/"+room_name, room['therm_measured_temperature']).wait_for_publish()
                 client.publish("home/netatmo/on/"+room_name, float(room['heating_power_request'])/100.0).wait_for_publish()
