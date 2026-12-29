@@ -302,6 +302,54 @@ class TestRoomWithoutData(unittest.TestCase):
         _, logs = self._run([None])
         self.assertIn("WARNING netatmo: Netatmo room julinka failed: not in the response\n", logs[0])
 
+    def test_room_that_leaves_the_response_is_not_published_again(self):
+        """The real HomeStatus keeps a room of an earlier poll, so its old values must go."""
+        def response(rooms):
+            resp = MagicMock()
+            resp.json.return_value = {"body": {"home": {"id": "h", "rooms": [
+                dict(GOOD_ROOM, id=netatmo.netatmoConfig["room_id_" + r]) for r in rooms]}}}
+            return resp
+
+        client = MagicMock()
+        out = io.StringIO()
+        topics = []
+
+        def sleep(_):
+            topics.append([c[0][0] for c in client.publish.call_args_list])
+            client.publish.reset_mock()
+            if len(topics) == 2:
+                raise LoopBreak
+
+        with patch('netatmo.connect_mqtt', return_value=client), \
+                patch('netatmo.read_string_from_file', return_value="fake"), \
+                patch('netatmo.pyatmo.NetatmoOAuth2') as auth, \
+                patch('netatmo.time.sleep', side_effect=sleep), \
+                patch("sys.stdout", out):
+            auth.return_value.post_api_request.side_effect = [
+                response(ROOMS), response([r for r in ROOMS if r != "julinka"])]
+            with self.assertRaises(LoopBreak):
+                asyncio.run(netatmo.main())
+        self.assertEqual(21, len(topics[0]))
+        self._assert_only_julinka_missing(topics[1])
+        self.assertIn("WARNING netatmo: Netatmo room julinka failed: not in the response\n", out.getvalue())
+
+    def test_room_is_not_restored_when_its_publish_fails(self):
+        room_log = MagicMock()
+        client = MagicMock()
+        client.publish.side_effect = Exception("broker away")
+        with patch('netatmo.connect_mqtt', return_value=client), \
+                patch('netatmo.read_string_from_file', return_value="fake"), \
+                patch('netatmo.pyatmo.NetatmoOAuth2'), \
+                patch('netatmo.pyatmo.HomeStatus') as home, \
+                patch('netatmo.time.sleep', side_effect=LoopBreak), \
+                patch.object(netatmo, "api_log", MagicMock()) as api_log, \
+                patch.object(netatmo, "room_logs", {r: room_log for r in ROOMS}):
+            home.return_value.rooms.get.return_value = dict(GOOD_ROOM)
+            with self.assertRaises(LoopBreak):
+                asyncio.run(netatmo.main())
+        room_log.ok.assert_not_called()
+        api_log.failed.assert_called_once()
+
 
 # NOTE: until change 020 revision 5 (2026-09-30), tokenRefresher was never
 # incremented, so the 2 h token refresh never ran. The loop now counts one per
