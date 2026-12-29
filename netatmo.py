@@ -92,6 +92,7 @@ async def main():
                 print("[netatmo] Token refreshed")
                 tokenRefresher = 0
 
+            home_status.rooms.clear()   # pyatmo keeps a room that is no longer in the response (048)
             home_status.update()
             for room_name in ROOMS:
                 room = home_status.rooms.get(netatmoConfig["room_id_" + room_name])
@@ -99,12 +100,12 @@ async def main():
                 if missing:
                     room_logs[room_name].failed(missing)
                     continue
-                room_logs[room_name].ok()
 
                 client.publish("home/netatmo/temp_curr/"+room_name, room['therm_measured_temperature']).wait_for_publish()
                 client.publish("home/netatmo/on/"+room_name, float(room['heating_power_request'])/100.0).wait_for_publish()
                 if 'therm_setpoint_temperature' in room:
                     client.publish("home/netatmo/temp_target/"+room_name, room['therm_setpoint_temperature']).wait_for_publish()
+                room_logs[room_name].ok()
 
                 if c["debug"]: print(room['therm_measured_temperature'])
                 if c["debug"]: print(room['heating_power_request'])
