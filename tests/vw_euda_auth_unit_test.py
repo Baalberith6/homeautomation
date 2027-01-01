@@ -193,6 +193,20 @@ class TestUniversalLogin(unittest.TestCase):
             _client(s).login()
         self.assertEqual(s.posts, [])
 
+    def test_captcha_on_old_password_page_stops(self):
+        s = _FakeSession(NEW + "/cz/en/home")
+        plain_post = s.post
+
+        def post(url, **kwargs):
+            r = plain_post(url, **kwargs)
+            r.text = r.text.replace("</form>", '<input name="captcha"></form>')
+            return r
+        s.post = post
+        with self.assertRaisesRegex(auth.AuthError, "captcha"):
+            _client(s).login()
+        self.assertEqual(len(s.posts), 1)       # the email step only
+        self.assertNotIn("password", s.posts[0][1])
+
     def test_error_has_no_query(self):
         c = _client(self._session(
             "https://example.com/x?code=secret-code&state=secret-state"))
