@@ -28,15 +28,14 @@ skodaConfig = {
 # portal (a ~15-min ZIP export) instead. Credentials are reused from
 # carConnectivityConfig (VW ID == MySkoda account). See vw_euda.py.
 vwEudaConfig = {
-    "identity_base": "https://identity.vwgroup.io",
+    # The password goes only to these hosts. VW moved Volkswagen accounts to
+    # group.identity on 2026-12-28 (change 049).
+    "identity_hosts": ("identity.vwgroup.io", "group.identity.vwgroup.io"),
     # VW moved the portal on 2026-11-16 (change 040). The old host 301s its
     # API paths to a path that 404s, so every API call uses the new host.
     "base_url": "https://eu-data-act.vwgroup-datahub.com",
-    # The OAuth client is registered with the old host's /login as its
-    # redirect URI; the old host 301s /login to the new host.
+    # The old host: a login may still land on it.
     "legacy_base_url": "https://eu-data-act.drivesomethinggreater.com",
-    "client_id": "9b58543e-1c15-4193-91d5-8a14145bebb0@apps_vw-dilab_com",
-    "scope": "openid cars profile",
     "brand": "VOLKSWAGEN_PASSENGER_CARS",
     "country": "cz",
     "language": "en",

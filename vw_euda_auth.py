@@ -6,10 +6,11 @@ now read from the EU-Data-Act-mandated self-service portal
 until 2026-11-16), which emits a ~15-min ZIP export of a
 flat key/value telemetry dump.
 
-Auth is the VW ID (identity.vwgroup.io) OIDC form-login, pointed at the
-portal's OAuth client. The login redirect chain drops an `access_token` (a
-60-min VW ID JWT) plus session cookies into the cookie jar; subsequent
-proxy_api calls just carry the jar.
+Auth is the VW ID OIDC form-login. Since 2026-12-28 the portal accepts only a
+login that it started itself (change 049): its login link sets a `login_nonce`
+cookie and gives the authorize URL, on group.identity.vwgroup.io. The login
+redirect chain drops an `access_token` (a 60-min VW ID JWT) plus session
+cookies into the cookie jar; subsequent proxy_api calls just carry the jar.
 
 The fragile OIDC form-scraping flow is ported from the MIT-licensed
 mikrohard/hass-vw-eu-data-act (via jochen/vw-euda-mqtt), adapted to
@@ -23,7 +24,7 @@ import re
 import uuid
 import zipfile
 from html.parser import HTMLParser
-from urllib.parse import urlencode, urljoin, urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
 
 import requests
 
@@ -40,14 +41,14 @@ USER_AGENT = (
 )
 NO_CONTENT_SUFFIX = "_no_content_found.zip"
 
-_AUTHORIZE_URL = cfg["identity_base"] + "/oidc/v1/authorize"
-# The redirect URI stays on the old host: the OAuth client is registered with
-# it, and the old host 301s /login to the new one (change 040).
-_REDIRECT_URI = cfg["legacy_base_url"] + "/login"
+# The portal's login link. It answers 500 without a portal page as Referer;
+# the country and the language of that page go into the login (change 049).
+_LOGIN_START = cfg["base_url"] + "/services/redirect/authentication"
+_LOGIN_PAGE = (f"{cfg['base_url']}/{cfg['country']}/{cfg['language']}"
+               "/login.html")
 # The login may land on either portal host.
 _PORTAL_HOSTS = {urlparse(cfg["base_url"]).netloc,
                  urlparse(cfg["legacy_base_url"]).netloc}
-_STATE = f"{cfg['country']}__{cfg['language']}__{cfg['brand']}"
 _METADATA = (cfg["base_url"] +
              "/proxy_api/euda-apim/datarequest/vehicles/{vin}/metadata/partial")
 _LIST = (cfg["base_url"] +
@@ -160,6 +161,27 @@ def _login_error(html):
     return str(err) if err else None
 
 
+def _without_query(url):
+    """Host and path of a URL: a login URL can hold a code or a state."""
+    parsed = urlparse(url)
+    return parsed.netloc + parsed.path
+
+
+def _identity_url(url):
+    """Return url if it is https on a VW identity host, else raise ApiError."""
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or parsed.netloc not in cfg["identity_hosts"]:
+        raise ApiError(
+            f"Login at an unexpected address ({_without_query(url)})")
+    return url
+
+
+def _stop_on_captcha(fields):
+    """A captcha is for the owner: never send credentials with it."""
+    if "captcha" in fields:
+        raise AuthError("VW asks for a captcha; sign in with a browser")
+
+
 class EudaClient:
     """Authenticated, session-reusing client for the EU Data Act portal."""
 
@@ -197,20 +219,35 @@ class EudaClient:
 
     # -- authentication ----------------------------------------------------
 
-    @staticmethod
-    def _build_authorize_url():
-        params = {
-            "client_id": cfg["client_id"],
-            "response_type": "code",
-            "scope": cfg["scope"],
-            "state": _STATE,
-            "redirect_uri": _REDIRECT_URI,
-            "prompt": "login",
-        }
-        return f"{_AUTHORIZE_URL}?{urlencode(params)}"
-
     def login(self):
         """Run the full OIDC login, populating the session cookie jar."""
+        try:
+            self._login()
+        except requests.RequestException as e:
+            # The text of e can hold a login URL with its code (change 049).
+            raise ApiError(
+                f"Network error during login: {type(e).__name__}") from None
+
+    def _start_portal_login(self):
+        """Start the login at the portal; return the authorize URL it gives.
+
+        The portal also sets the login_nonce cookie. Without it the callback
+        sets no access_token (change 049).
+        """
+        r = self._session.get(
+            _LOGIN_START, params={"brand": cfg["brand"], "method": "login"},
+            headers={"Referer": _LOGIN_PAGE}, timeout=20,
+            allow_redirects=False)
+        location = r.headers.get("Location")
+        if r.status_code not in (301, 302, 303) or not location:
+            raise ApiError(
+                f"Portal did not start the login (HTTP {r.status_code})")
+        # The authorize URL is the `redirect` parameter of a script page.
+        location = urljoin(r.url, location)
+        query = parse_qs(urlparse(location).query)
+        return _identity_url(query.get("redirect", [location])[0])
+
+    def _login(self):
         s = self._session
         # Start from an empty jar (change 041). A stale jar (old identity
         # SESSION cookies, an old access_token) broke the login on
@@ -218,53 +255,32 @@ class EudaClient:
         # prompt=login the flow needs no earlier cookie.
         s.cookies.clear()
 
-        # 0. Prime the portal session (sets AEM/load-balancer cookies).
-        try:
-            s.get(cfg["base_url"] + "/", timeout=20)
-        except requests.RequestException as e:
-            log.warning(f"priming GET failed (ignored): {e}")
-
-        # 1. Start OIDC at the identity provider (authorize URL built
-        #    directly; the portal's redirect servlet 500s for non-browsers).
-        r = s.get(self._build_authorize_url(), timeout=20)
-        signin_url, signin_html = r.url, r.text
-
-        # 2. POST the email (identifier step).
+        # 1. The portal starts the login, then open the sign-in page.
+        r = s.get(self._start_portal_login(), timeout=20)
+        signin_url, signin_html = _identity_url(r.url), r.text
         fields, action = _login_fields(signin_html)
-        if "hmac" not in fields or "_csrf" not in fields:
-            raise AuthError(
-                f"Could not parse sign-in form (fields: {sorted(fields)})")
-        fields["email"] = self._email
-        r = s.post(urljoin(signin_url, action or ""), data=fields,
-                   headers={"Referer": signin_url}, timeout=20)
-        auth_url, auth_html = r.url, r.text
 
-        # 3. Password (authenticate) page: fields live in the JS model.
-        fields2, action2 = _login_fields(auth_html)
-        if "hmac" not in fields2 or "_csrf" not in fields2:
-            raise AuthError(
-                _login_error(auth_html)
-                or "Identity portal did not return the password form "
-                "(check the email address or the login flow changed)")
-        fields2["email"] = self._email
-        fields2["password"] = self._password
-        # Post to the clean authenticate action; keeping ?relayState= 400s.
-        if action2:
-            authenticate_action = urljoin(auth_url, action2)
+        # 2. Send the credentials; follow the redirects back to the portal,
+        #    which sets the session cookies via /services/callbacklogin.
+        _stop_on_captcha(fields)
+        if {"state", "username", "password"} <= fields.keys():
+            # The new identity service: one form, posted to its own URL.
+            fields.update(username=self._email, password=self._password,
+                          action="default")
+            r = s.post(_identity_url(urljoin(signin_url, action or "")),
+                       data=fields, headers={"Referer": signin_url},
+                       timeout=20)
         else:
-            authenticate_action = auth_url.split("?", 1)[0]
-
-        # 4. POST credentials; follow redirects back to the portal, which
-        #    sets the session cookies via /services/callbacklogin.
-        r = s.post(authenticate_action, data=fields2,
-                   headers={"Referer": auth_url}, timeout=20)
+            r = self._two_step_form(signin_url, fields, action)
         landing = r.url
         has_token = "access_token" in [ck.name for ck in s.cookies]
-        if "signin-service" in landing or "/error" in landing:
+        if any(part in landing
+               for part in ("signin-service", "/u/login", "/error")):
             raise AuthError(
                 _login_error(r.text) or "Login failed - check email/password")
         if urlparse(landing).netloc not in _PORTAL_HOSTS:
-            raise AuthError(f"Login did not complete (ended at {landing})")
+            raise AuthError("Login did not complete (ended at "
+                            f"{_without_query(landing)})")
         # The redirect chain already dropped the session cookies by the time
         # the browser lands on the portal page, so the landing page's own
         # status is irrelevant — the portal has served 404s for its post-login
@@ -280,6 +296,35 @@ class EudaClient:
         if c["debug"]:
             print("[vw_euda] Login OK, access_token present:",
                   "access_token" in [ck.name for ck in s.cookies])
+
+    def _two_step_form(self, signin_url, fields, action):
+        """The old VW identity form: the email first, then the password."""
+        s = self._session
+        if "hmac" not in fields or "_csrf" not in fields:
+            raise AuthError(
+                f"Could not parse sign-in form (fields: {sorted(fields)})")
+        fields["email"] = self._email
+        r = s.post(_identity_url(urljoin(signin_url, action or "")),
+                   data=fields, headers={"Referer": signin_url}, timeout=20)
+        auth_url, auth_html = r.url, r.text
+
+        # The password (authenticate) page: fields live in the JS model.
+        fields2, action2 = _login_fields(auth_html)
+        if "hmac" not in fields2 or "_csrf" not in fields2:
+            raise AuthError(
+                _login_error(auth_html)
+                or "Identity portal did not return the password form "
+                "(check the email address or the login flow changed)")
+        _stop_on_captcha(fields2)
+        fields2["email"] = self._email
+        fields2["password"] = self._password
+        # Post to the clean authenticate action; keeping ?relayState= 400s.
+        if action2:
+            authenticate_action = urljoin(auth_url, action2)
+        else:
+            authenticate_action = auth_url.split("?", 1)[0]
+        return s.post(_identity_url(authenticate_action), data=fields2,
+                      headers={"Referer": auth_url}, timeout=20)
 
     def ensure_login(self):
         if not self._logged_in:
