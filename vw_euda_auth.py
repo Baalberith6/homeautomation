@@ -176,6 +176,12 @@ def _identity_url(url):
     return url
 
 
+def _stop_on_captcha(fields):
+    """A captcha is for the owner: never send credentials with it."""
+    if "captcha" in fields:
+        raise AuthError("VW asks for a captcha; sign in with a browser")
+
+
 class EudaClient:
     """Authenticated, session-reusing client for the EU Data Act portal."""
 
@@ -256,8 +262,7 @@ class EudaClient:
 
         # 2. Send the credentials; follow the redirects back to the portal,
         #    which sets the session cookies via /services/callbacklogin.
-        if "captcha" in fields:
-            raise AuthError("VW asks for a captcha; sign in with a browser")
+        _stop_on_captcha(fields)
         if {"state", "username", "password"} <= fields.keys():
             # The new identity service: one form, posted to its own URL.
             fields.update(username=self._email, password=self._password,
@@ -310,6 +315,7 @@ class EudaClient:
                 _login_error(auth_html)
                 or "Identity portal did not return the password form "
                 "(check the email address or the login flow changed)")
+        _stop_on_captcha(fields2)
         fields2["email"] = self._email
         fields2["password"] = self._password
         # Post to the clean authenticate action; keeping ?relayState= 400s.
