@@ -31,7 +31,8 @@ _FORM = ('<form action="/signin-service/v1/x/login/step">'
 
 
 # The sign-in page of the new identity service: one form, no action.
-_UNIVERSAL = ('<form method="POST"><input type="hidden" name="state" value="st">'
+_UNIVERSAL = ('<form method="POST">'
+              '<input type="hidden" name="state" value="st">'
               '<input name="username" value=""><input name="password">'
               '</form>')
 _CAPTCHA = _UNIVERSAL.replace("</form>", '<input name="captcha"></form>')
